@@ -1,0 +1,45 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "players":    { ".read": true, ".write": "auth != null && (root.child('admins/' + auth.uid).val() === true || !root.child('admins').exists())" },
+    "organizers": { ".read": true, ".write": "auth != null && (root.child('admins/' + auth.uid).val() === true || !root.child('admins').exists())" },
+    "accounts":   { ".read": true, ".write": "auth != null && (root.child('admins/' + auth.uid).val() === true || !root.child('admins').exists())" },
+    "seasons":    { ".read": true, ".write": "auth != null && root.child('admins/' + auth.uid).val() === true" },
+    "rounds":     { ".read": true, ".write": "auth != null && root.child('admins/' + auth.uid).val() === true" },
+    "roundMeta":  { ".read": true, ".write": "auth != null && root.child('admins/' + auth.uid).val() === true" },
+    "settings":   { ".read": true, ".write": "auth != null && root.child('admins/' + auth.uid).val() === true" },
+    "security":   { ".read": true, ".write": "auth != null && root.child('admins/' + auth.uid).val() === true" },
+
+    "playerPins": {
+      ".read":  "auth != null && root.child('admins/' + auth.uid).val() === true",
+      ".write": "auth != null && root.child('admins/' + auth.uid).val() === true"
+    },
+
+    "uidToPlayer": {
+      ".read":  "auth != null && root.child('admins/' + auth.uid).val() === true",
+      ".write": "auth != null && (root.child('admins/' + auth.uid).val() === true || !root.child('admins').exists())",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
+
+    "admins": {
+      ".read": true,
+      ".write": "auth != null && (root.child('admins/' + auth.uid).val() === true || !root.child('admins').exists())"
+    },
+
+    "predictions": {
+      ".read":  "auth != null && root.child('admins/' + auth.uid).val() === true",
+      ".write": "auth != null && root.child('admins/' + auth.uid).val() === true",
+      "$roundId": {
+        ".read": "root.child('roundMeta/' + $roundId + '/deadline').isNumber() && root.child('roundMeta/' + $roundId + '/deadline').val() <= now && root.child('roundMeta/' + $roundId + '/forceOpen').val() !== true",
+        "$player": {
+          ".read":  "auth != null && root.child('uidToPlayer/' + auth.uid).val() === $player",
+          ".write": "auth != null && root.child('uidToPlayer/' + auth.uid).val() === $player && root.child('roundMeta/' + $roundId).exists() && (now < root.child('roundMeta/' + $roundId + '/deadline').val() || root.child('roundMeta/' + $roundId + '/forceOpen').val() === true)"
+        }
+      }
+    }
+  }
+}

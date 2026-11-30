@@ -2,8 +2,20 @@
 <html lang="nl">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Joopie's Glazenbol</title>
+<meta name="description" content="Joopie's Glazenbol: voorspel elke ronde de uitslagen en kijk wie van de groep het beste in de glazen bol kijkt." />
+<meta name="theme-color" content="#F7F3E9" />
+<link rel="icon" type="image/png" href="logo.png" />
+<link rel="apple-touch-icon" href="logo.png" />
+<!-- Voorbeeld bij delen van de link (WhatsApp, Facebook e.d.). og:image moet
+     een volledige URL zijn; logo.png moet dus mee gepubliceerd worden. -->
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Joopie's Glazenbol" />
+<meta property="og:description" content="Voorspel de uitslagen en kijk wie het beste in de glazen bol kijkt." />
+<meta property="og:url" content="https://www.joopiesglazenbol.nl/" />
+<meta property="og:image" content="https://www.joopiesglazenbol.nl/logo.png" />
+<meta property="og:locale" content="nl_NL" />
 <style>
   html, body { margin: 0; padding: 0; background: #F7F3E9; min-height: 100vh; }
   #root { min-height: 100vh; }
@@ -20,14 +32,14 @@
 
 <!-- =====================================================================
      INSTELLINGEN — vul dit in voordat je de site publiceert.
-     Zie instructies.md voor de volledige stappen om een gratis Firebase-
-     Realtime Database aan te maken.
+     Zie README.md voor de volledige stappen om een gratis Firebase-
+     Realtime Database aan te maken, en BEVEILIGING.md voor de databaseregels.
      ===================================================================== -->
 <script>
   window.FIREBASE_DB_URL = "https://joopie-s-glazenbol-claude-default-rtdb.europe-west1.firebasedatabase.app";
   // Web API key van je Firebase-project (Project instellingen → Algemeen →
-  // "Web API Key"). Nodig voor de anonieme authenticatie hieronder — zonder
-  // geldig token weigert de database nu lees/schrijf-verzoeken.
+  // "Web API Key"). Dit is geen geheim: hij staat in elke Firebase-website.
+  // Wat iemand mag lezen en schrijven, bepalen de databaseregels.
   window.FIREBASE_API_KEY = "AIzaSyAChJZe6dM4G2lGdV-y4YtsWFA73Z8pvb0";
 </script>
 
@@ -41,7 +53,7 @@
       '<p>Deze site is nog niet (volledig) gekoppeld aan een database. Open <code>index.html</code> ' +
       'en vul bovenaan je eigen Firebase Database-URL <em>en</em> Web API Key in bij ' +
       '<code>FIREBASE_DB_URL</code> / <code>FIREBASE_API_KEY</code>.</p>' +
-      '<p>Volg de stappen in <code>instructies.md</code> (5 minuten, gratis, geen creditcard nodig).</p>' +
+      '<p>Volg de stappen in <code>README.md</code> (5 minuten, gratis, geen creditcard nodig).</p>' +
       '</div>';
   }
 </script>
@@ -51,23 +63,25 @@
      Met synchrone fallback naar jsDelivr als unpkg niet bereikbaar is
      (document.write pauzeert het parsen tot het fallback-script geladen is,
      zodat de volgorde altijd klopt). -->
-<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
 <script>
   if (typeof React === "undefined") {
-    document.write('<script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js" crossorigin><\/script>');
+    document.write('<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" crossorigin><\/script>');
   }
 </script>
-<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
 <script>
   if (typeof ReactDOM === "undefined") {
-    document.write('<script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js" crossorigin><\/script>');
+    document.write('<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin><\/script>');
   }
 </script>
 
 <!-- SheetJS (xlsx) — alleen nodig voor de Excel-import in het Organisator-paneel.
      Ontbreekt deze library, dan werkt de rest van de app gewoon door; alleen
      de importknop toont dan een foutmelding. -->
-<script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin></script>
+<!-- xlsx 0.18.5 (de laatste versie op npm/unpkg) heeft bekende kwetsbaarheden;
+     SheetJS publiceert nieuwere versies alleen op hun eigen CDN. -->
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script>
   if (typeof XLSX === "undefined") {
     document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin><\/script>');
@@ -206,7 +220,8 @@ const Icons = (() => {
 const {
   useState,
   useEffect,
-  useMemo
+  useMemo,
+  useRef
 } = React;
 const {
   HomeIcon,
@@ -858,48 +873,121 @@ function computePlayerMatchStats(rounds, perMatch, players) {
 }
 
 // ---------- storage layer ----------
-// FIREBASE_DB_URL wordt bovenaan index.html ingesteld (zie instructies.md).
+// FIREBASE_DB_URL wordt bovenaan index.html ingesteld (zie README.md).
 // Gedeelde data (spelers, rondes, voorspellingen) -> Firebase Realtime Database,
 // zodat iedereen die de site opent dezelfde data ziet.
 
-// ---------- anonieme authenticatie ----------
-// De databaseregels eisen tegenwoordig "auth != null" (zie instructies.md),
-// dus elk verzoek moet een geldig Firebase-token meesturen. We loggen
-// daarom onzichtbaar anoniem in — er is geen inlogscherm, spelers merken
-// hier niets van. Het refresh-token wordt lokaal onthouden zodat hetzelfde
-// anonieme account hergebruikt wordt in plaats van er bij elk bezoek een
-// nieuw aan te maken.
-let _authTokenCache = null; // { idToken, expiresAt }
-async function ensureAuthToken() {
-  if (_authTokenCache && _authTokenCache.expiresAt > Date.now() + 60000) {
-    return _authTokenCache.idToken;
+// ---------- authenticatie ----------
+// Twee soorten sessies:
+//  1. Speler-sessie: elke speler heeft een eigen Firebase-account (e-mail +
+//     wachtwoord). Het e-mailadres is intern (speler-xxx@joopiesglazenbol.nl,
+//     er wordt nooit mail naartoe gestuurd) en het wachtwoord is afgeleid van
+//     de pincode. Spelers merken daar niets van: ze kiezen hun naam en typen
+//     hun pin, net als voorheen. Maar de pin wordt nu door Firebase
+//     gecontroleerd en staat niet meer leesbaar in de database.
+//  2. Anonieme sessie: voor bezoekers die (nog) niet ingelogd zijn. Daarmee
+//     kunnen ze alleen de openbare data lezen.
+// De databaseregels (database.rules.json) bepalen wat elke sessie mag.
+const FIREBASE_AUTH_BASE = () => window.FIREBASE_AUTH_BASE || "https://identitytoolkit.googleapis.com";
+const FIREBASE_TOKEN_BASE = () => window.FIREBASE_TOKEN_BASE || "https://securetoken.googleapis.com";
+const PLAYER_EMAIL_DOMAIN = "joopiesglazenbol.nl";
+const pinToPassword = pin => `jgb-pin:${String(pin).trim()}`;
+const randomPin = () => {
+  const buf = new Uint32Array(1);
+  (window.crypto || window.msCrypto).getRandomValues(buf);
+  return String(buf[0] % 10000).padStart(4, "0");
+};
+let _authTokenCache = null; // { idToken, expiresAt, uid, kind }
+
+function dbUrl(path, token) {
+  const base = String(window.FIREBASE_DB_URL).replace(/\/+$/, "");
+  const cleanPath = (path || "").split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  const params = new URLSearchParams();
+  if (window.FIREBASE_DB_NS) params.set("ns", window.FIREBASE_DB_NS);
+  if (token) params.set("auth", token);
+  const qs = params.toString();
+  return `${base}/${cleanPath}.json${qs ? "?" + qs : ""}`;
+}
+async function refreshWithToken(refreshToken) {
+  const res = await fetch(`${FIREBASE_TOKEN_BASE()}/v1/token?key=${window.FIREBASE_API_KEY}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(refreshToken)}`
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error("Token vernieuwen mislukt");
+    err.status = res.status;
+    throw err;
   }
-  const apiKey = window.FIREBASE_API_KEY;
+  return {
+    idToken: data.id_token,
+    refreshToken: data.refresh_token,
+    uid: data.user_id,
+    expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000
+  };
+}
+function getPlayerSession() {
+  const s = loadLocal("playerSession", null);
+  return s && s.refreshToken && s.player ? s : null;
+}
+// Meerdere gelijktijdige verzoeken delen één lopende token-aanvraag, zodat
+// er bij het eerste bezoek niet tien anonieme accounts tegelijk ontstaan.
+let _authTokenPromise = null;
+function ensureAuthToken() {
+  if (_authTokenCache && _authTokenCache.expiresAt > Date.now() + 60000) {
+    return Promise.resolve(_authTokenCache.idToken);
+  }
+  if (!_authTokenPromise) {
+    _authTokenPromise = fetchAuthToken().finally(() => {
+      _authTokenPromise = null;
+    });
+  }
+  return _authTokenPromise;
+}
+async function fetchAuthToken() {
+  // 1. Ingelogde speler
+  const session = getPlayerSession();
+  if (session) {
+    try {
+      const t = await refreshWithToken(session.refreshToken);
+      saveLocal("playerSession", {
+        ...session,
+        refreshToken: t.refreshToken,
+        uid: t.uid
+      });
+      _authTokenCache = {
+        ...t,
+        kind: "player"
+      };
+      return t.idToken;
+    } catch (e) {
+      // 400 = account bestaat niet meer of token ingetrokken: uitloggen.
+      // Bij een netwerkfout laten we de sessie staan en lezen we anoniem.
+      if (e.status === 400 || e.status === 401 || e.status === 403) {
+        saveLocal("playerSession", null);
+      }
+      console.error("Speler-sessie vernieuwen mislukt, verder als anonieme bezoeker", e);
+    }
+  }
+  // 2. Anonieme bezoeker
   const storedRefreshToken = loadLocal("firebaseRefreshToken", null);
   if (storedRefreshToken) {
     try {
-      const res = await fetch(`https://securetoken.googleapis.com/v1/token?key=${apiKey}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded"
-        },
-        body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(storedRefreshToken)}`
-      });
-      if (res.ok) {
-        const data = await res.json();
-        _authTokenCache = {
-          idToken: data.id_token,
-          expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000
-        };
-        saveLocal("firebaseRefreshToken", data.refresh_token);
-        return _authTokenCache.idToken;
-      }
+      const t = await refreshWithToken(storedRefreshToken);
+      saveLocal("firebaseRefreshToken", t.refreshToken);
+      _authTokenCache = {
+        ...t,
+        kind: "anon"
+      };
+      return t.idToken;
     } catch (e) {
       console.error("Token vernieuwen mislukt, nieuw anoniem account aanmaken", e);
     }
   }
-  // Geen (geldig) opgeslagen token: nieuw anoniem account aanmaken.
-  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${apiKey}`, {
+  const res = await fetch(`${FIREBASE_AUTH_BASE()}/v1/accounts:signUp?key=${window.FIREBASE_API_KEY}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
@@ -915,16 +1003,103 @@ async function ensureAuthToken() {
   }
   _authTokenCache = {
     idToken: data.idToken,
+    uid: data.localId,
+    kind: "anon",
     expiresAt: Date.now() + Number(data.expiresIn || 3600) * 1000
   };
   saveLocal("firebaseRefreshToken", data.refreshToken);
   return _authTokenCache.idToken;
 }
+function currentAuthUid() {
+  const session = getPlayerSession();
+  return session?.uid || null;
+}
 
+// Inloggen als speler. Geeft { ok: true } of { ok: false, reason }.
+async function signInPlayer(name, pin, account) {
+  if (!account?.email) return {
+    ok: false,
+    reason: "noaccount"
+  };
+  let res, data;
+  try {
+    res = await fetch(`${FIREBASE_AUTH_BASE()}/v1/accounts:signInWithPassword?key=${window.FIREBASE_API_KEY}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        email: account.email,
+        password: pinToPassword(pin),
+        returnSecureToken: true
+      })
+    });
+    data = await res.json().catch(() => ({}));
+  } catch (e) {
+    return {
+      ok: false,
+      reason: "network"
+    };
+  }
+  if (!res.ok) {
+    const msg = data?.error?.message || "";
+    return {
+      ok: false,
+      reason: msg.startsWith("TOO_MANY_ATTEMPTS") ? "toomany" : "badpin"
+    };
+  }
+  saveLocal("playerSession", {
+    player: name,
+    uid: data.localId,
+    refreshToken: data.refreshToken
+  });
+  _authTokenCache = {
+    idToken: data.idToken,
+    uid: data.localId,
+    kind: "player",
+    expiresAt: Date.now() + Number(data.expiresIn || 3600) * 1000
+  };
+  return {
+    ok: true
+  };
+}
+function signOutPlayer() {
+  saveLocal("playerSession", null);
+  _authTokenCache = null;
+}
+
+// Maakt een nieuw Firebase-account voor een speler. Raakt de sessie van de
+// organisator die dit doet niet aan (het token van het nieuwe account wordt
+// niet bewaard).
+async function createPlayerAccount(pin) {
+  const email = `speler-${uid()}@${PLAYER_EMAIL_DOMAIN}`;
+  const res = await fetch(`${FIREBASE_AUTH_BASE()}/v1/accounts:signUp?key=${window.FIREBASE_API_KEY}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      email,
+      password: pinToPassword(pin),
+      returnSecureToken: true
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = data?.error?.message || res.status;
+    throw new Error(`Account aanmaken mislukt (${msg}). Staat "E-mailadres/wachtwoord" aan bij Firebase Authentication?`);
+  }
+  return {
+    uid: data.localId,
+    email
+  };
+}
+
+// ---------- database ----------
 async function loadShared(key, fallback) {
   try {
     const token = await ensureAuthToken();
-    const res = await fetch(`${window.FIREBASE_DB_URL}/${key}.json?auth=${token}`);
+    const res = await fetch(dbUrl(key, token));
     if (!res.ok) return fallback;
     const data = await res.json();
     return data === null || data === undefined ? fallback : data;
@@ -933,19 +1108,45 @@ async function loadShared(key, fallback) {
     return fallback;
   }
 }
-async function saveShared(key, value) {
+// Zoals loadShared, maar laat zien of het lezen mocht (ok) of geweigerd werd.
+async function tryLoadShared(path) {
   try {
     const token = await ensureAuthToken();
-    await fetch(`${window.FIREBASE_DB_URL}/${key}.json?auth=${token}`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(value)
-    });
+    const res = await fetch(dbUrl(path, token));
+    if (!res.ok) return {
+      ok: false,
+      status: res.status
+    };
+    return {
+      ok: true,
+      data: await res.json()
+    };
   } catch (e) {
-    console.error("Opslaan mislukt", key, e);
+    return {
+      ok: false,
+      status: 0
+    };
   }
+}
+async function writeShared(method, path, value) {
+  const token = await ensureAuthToken();
+  const res = await fetch(dbUrl(path, token), {
+    method,
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(value)
+  });
+  if (!res.ok) {
+    const err = new Error(res.status === 401 || res.status === 403 ? "Geen toestemming om dit op te slaan (deadline verstreken of niet ingelogd?)" : `Opslaan mislukt (${res.status})`);
+    err.status = res.status;
+    console.error("Opslaan mislukt", path, res.status);
+    throw err;
+  }
+}
+// Overschrijft één sleutel (bijv. "rounds") volledig.
+async function saveShared(key, value) {
+  await writeShared("PUT", key, value);
 }
 // Schrijft alleen naar één specifiek (geneste) pad, in plaats van een hele
 // boom te overschrijven. Cruciaal voor voorspellingen: als twee spelers
@@ -953,18 +1154,175 @@ async function saveShared(key, value) {
 // van speler A wegvegen doordat B nog een verouderde lokale kopie had van
 // de rest van de boom.
 async function saveSharedPath(path, value) {
-  try {
+  await writeShared("PUT", path, value);
+}
+// Lees-wijzig-schrijf op de NIEUWSTE versie uit de database, niet op wat
+// toevallig in deze browser staat. Met een ETag weigert Firebase het opslaan
+// als iemand anders tussendoor iets heeft gewijzigd; dan halen we de nieuwe
+// versie op en passen de wijziging opnieuw toe. Zo kunnen twee organisatoren
+// (of twee tabbladen) elkaars werk niet meer overschrijven.
+// fn krijgt de huidige waarde en geeft de nieuwe terug (of undefined om af
+// te breken). Geeft de opgeslagen waarde terug.
+let _etagSupported = true;
+async function updateShared(key, fn, fallback) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     const token = await ensureAuthToken();
-    await fetch(`${window.FIREBASE_DB_URL}/${path}.json?auth=${token}`, {
+    let res;
+    if (_etagSupported) {
+      try {
+        res = await fetch(dbUrl(key, token), {
+          headers: {
+            "X-Firebase-ETag": "true"
+          }
+        });
+      } catch (e) {
+        // Mocht de browser de ETag-header niet mogen sturen: zonder verder.
+        _etagSupported = false;
+      }
+    }
+    if (!res) res = await fetch(dbUrl(key, token));
+    if (!res.ok) {
+      const err = new Error(`Laden mislukt (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    const etag = _etagSupported ? res.headers.get("ETag") : null;
+    const raw = await res.json();
+    const current = raw === null || raw === undefined ? fallback : raw;
+    const next = fn(current);
+    if (next === undefined) return current;
+    const put = await fetch(dbUrl(key, token), {
       method: "PUT",
       headers: {
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        ...(etag ? {
+          "if-match": etag
+        } : {})
       },
-      body: JSON.stringify(value)
+      body: JSON.stringify(next)
     });
-  } catch (e) {
-    console.error("Opslaan mislukt", path, e);
+    if (put.status === 412) continue; // iemand was ons voor: opnieuw
+    if (!put.ok) {
+      const err = new Error(put.status === 401 || put.status === 403 ? "Geen toestemming om dit op te slaan" : `Opslaan mislukt (${put.status})`);
+      err.status = put.status;
+      throw err;
+    }
+    return next;
   }
+  throw new Error("Opslaan mislukt: er werd tegelijk iets anders gewijzigd. Probeer het opnieuw.");
+}
+// Firebase slaat lijsten op als objecten met nummers als sleutels; na het
+// verwijderen van een item kan er een "gat" in zitten. Altijd als nette lijst.
+const asList = v => Array.isArray(v) ? v.filter(x => x !== null && x !== undefined) : v && typeof v === "object" ? Object.keys(v).sort((a, b) => Number(a) - Number(b)).map(k => v[k]).filter(x => x !== null && x !== undefined) : [];
+
+// Oude rondes zonder seizoen krijgen een standaard seizoen (alleen in het
+// geheugen; bij de eerstvolgende wijziging wordt het ook opgeslagen).
+function normalizeSeasonsAndRounds(se, r) {
+  let seasonsToUse = asList(se);
+  let roundsToUse = asList(r);
+  if (roundsToUse.some(rd => !rd.seasonId)) {
+    if (seasonsToUse.length === 0) {
+      seasonsToUse = [{
+        id: uid(),
+        name: "Seizoen 1",
+        createdAt: new Date().toISOString(),
+        closedAt: null
+      }];
+    }
+    roundsToUse = roundsToUse.map(rd => rd.seasonId ? rd : {
+      ...rd,
+      seasonId: seasonsToUse[0].id
+    });
+  }
+  // Firebase bewaart geen lege lijsten: een ronde zonder wedstrijden komt
+  // terug zonder "matches". Altijd een lijst maken, anders crasht de pagina.
+  roundsToUse = roundsToUse.map(rd => Array.isArray(rd.matches) ? rd : {
+    ...rd,
+    matches: asList(rd.matches)
+  });
+  return {
+    seasons: seasonsToUse,
+    rounds: roundsToUse
+  };
+}
+// Alleen de deadlines van rondes die echt veranderd zijn (of verwijderd).
+function roundMetaDiff(before, after) {
+  const a = buildRoundMeta(before);
+  const b = buildRoundMeta(after);
+  const patch = {};
+  Object.keys(b).forEach(id => {
+    if (JSON.stringify(a[id]) !== JSON.stringify(b[id])) patch[id] = b[id];
+  });
+  Object.keys(a).forEach(id => {
+    if (!(id in b)) patch[id] = null;
+  });
+  return patch;
+}
+
+// Werkt meerdere paden tegelijk bij (bijv. { "accounts/Piet": {...},
+// "uidToPlayer/abc": "Piet" }). Alles of niets: als één pad geweigerd wordt,
+// wordt niets opgeslagen.
+async function patchShared(path, updates) {
+  await writeShared("PATCH", path, updates);
+}
+
+// Deadlines in een vorm die de databaseregels kunnen controleren
+// (milliseconden), per ronde-id.
+function buildRoundMeta(rounds) {
+  const meta = {};
+  (rounds || []).forEach(r => {
+    if (!r?.id) return;
+    const ms = new Date(r.deadline).getTime();
+    meta[r.id] = {
+      deadline: Number.isFinite(ms) ? ms : 0,
+      forceOpen: !!r.forceOpen
+    };
+  });
+  return meta;
+}
+const isRoundClosed = (round, now = Date.now()) => !round.forceOpen && new Date(round.deadline).getTime() <= now;
+
+// Voorspellingen laden. Organisatoren lezen alles in één keer. Andere
+// bezoekers lezen per ronde: van gesloten rondes alles, van open rondes
+// alleen hun eigen voorspelling. Zo kan niemand vóór de deadline afkijken,
+// ook niet via de ontwikkelaarstools.
+async function loadPredictions(rounds, player, tryAll) {
+  if (tryAll) {
+    const all = await tryLoadShared("predictions");
+    if (all.ok) return all.data || {};
+  }
+  const out = {};
+  const now = Date.now();
+  await Promise.all((rounds || []).map(async rd => {
+    if (!rd?.id) return;
+    if (isRoundClosed(rd, now)) {
+      const r = await tryLoadShared(`predictions/${rd.id}`);
+      if (r.ok) {
+        if (r.data) out[rd.id] = r.data;
+        return;
+      }
+    }
+    if (player) {
+      const r = await tryLoadShared(`predictions/${rd.id}/${player}`);
+      if (r.ok && r.data) out[rd.id] = {
+        [player]: r.data
+      };
+    }
+  }));
+  return out;
+}
+function downloadTextFile(filename, text) {
+  const blob = new Blob([text], {
+    type: "application/json"
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 // Persoonlijke data (welke naam dit apparaat/browser is ingelogd) -> gewoon
 // localStorage, per device dus, precies zoals shared:false deed in Claude.
@@ -989,6 +1347,9 @@ function JoopiesGlazenbol() {
   const [loading, setLoading] = useState(true);
   const [players, setPlayers] = useState([]);
   const [playerPins, setPlayerPins] = useState({});
+  const [accounts, setAccounts] = useState({});
+  const [security, setSecurity] = useState({});
+  const [pinNotice, setPinNotice] = useState(null);
   const [organizers, setOrganizers] = useState([]);
   const [seasons, setSeasons] = useState([]);
   const [rounds, setRounds] = useState([]);
@@ -1001,32 +1362,34 @@ function JoopiesGlazenbol() {
   });
   useEffect(() => {
     (async () => {
-      const [p, pins, orgs, se, r, pr, cp, st] = await Promise.all([loadShared("players", []), loadShared("playerPins", {}), loadShared("organizers", []), loadShared("seasons", []), loadShared("rounds", []), loadShared("predictions", {}), loadLocal("currentPlayer", ""), loadShared("settings", {
+      const [p, pins, orgs, se, r, accts, sec, cpLegacy, st] = await Promise.all([loadShared("players", []), loadShared("playerPins", {}), loadShared("organizers", []), loadShared("seasons", []), loadShared("rounds", []), loadShared("accounts", {}), loadShared("security", {}), loadLocal("currentPlayer", ""), loadShared("settings", {
         standingsHidden: false
       })]);
-      setPlayers(p);
-      setPlayerPins(pins);
-      setOrganizers(orgs);
-      // migratie: oude rondes zonder seizoen krijgen een standaard seizoen
-      let seasonsToUse = se;
-      let roundsToUse = r;
-      if (r.some(rd => !rd.seasonId)) {
-        const legacySeasonId = se[0]?.id || uid();
-        if (se.length === 0) {
-          seasonsToUse = [{
-            id: legacySeasonId,
-            name: "Seizoen 1",
-            createdAt: new Date().toISOString(),
-            closedAt: null
-          }];
-        }
-        roundsToUse = r.map(rd => rd.seasonId ? rd : {
-          ...rd,
-          seasonId: seasonsToUse[0].id
-        });
+      // Wie is er op dit apparaat ingelogd?
+      const session = getPlayerSession();
+      let cp = "";
+      if (session) {
+        // Na een pin-reset krijgt een speler een nieuw account; een oude
+        // sessie hoort dan niet meer bij deze naam en wordt uitgelogd.
+        if (accts?.[session.player]?.uid === session.uid) cp = session.player;else signOutPlayer();
+      } else if (cpLegacy && !accts?.[cpLegacy]) {
+        // Oude manier van inloggen, alleen zolang deze speler nog geen
+        // account heeft (vóór de eenmalige beveiligingsstap).
+        cp = cpLegacy;
       }
+      if (cp !== cpLegacy) saveLocal("currentPlayer", cp);
+      setPlayers(asList(p));
+      setPlayerPins(pins);
+      setAccounts(accts || {});
+      setSecurity(sec || {});
+      setOrganizers(asList(orgs));
+      const {
+        seasons: seasonsToUse,
+        rounds: roundsToUse
+      } = normalizeSeasonsAndRounds(se, r);
       setSeasons(seasonsToUse);
       setRounds(roundsToUse);
+      const pr = await loadPredictions(roundsToUse, cp, !!cp && asList(orgs).includes(cp));
       setPredictions(pr);
       setCurrentPlayer(cp);
       setSettings(st);
@@ -1037,37 +1400,147 @@ function JoopiesGlazenbol() {
     setToast(msg);
     setTimeout(() => setToast(null), 2400);
   };
-  const persistPlayers = async next => {
-    setPlayers(next);
-    await saveShared("players", next);
+
+  // ---------- automatisch verversen ----------
+  // Elke minuut (alleen als het tabblad zichtbaar is) en direct wanneer je
+  // terugkomt naar het tabblad. Lukt het ophalen niet helemaal (bv. geen
+  // netwerk), dan blijft alles staan zoals het was in plaats van leeg te worden.
+  const currentPlayerRef = useRef("");
+  currentPlayerRef.current = currentPlayer;
+  const refreshingRef = useRef(false);
+  const refreshData = async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
+    try {
+      const keys = ["players", "organizers", "seasons", "rounds", "accounts", "security", "settings"];
+      const results = await Promise.all(keys.map(k => tryLoadShared(k)));
+      if (results.some(r => !r.ok)) return;
+      const d = {};
+      keys.forEach((k, i) => d[k] = results[i].data);
+      const pinsRes = await tryLoadShared("playerPins"); // na de overstap alleen voor organisatoren
+      const accts = d.accounts || {};
+      const orgs = asList(d.organizers);
+      const norm = normalizeSeasonsAndRounds(d.seasons, d.rounds);
+      let cp = currentPlayerRef.current;
+      // Pincode van deze speler is intussen gewijzigd of speler verwijderd.
+      const session = getPlayerSession();
+      if (cp && session && accts?.[session.player]?.uid !== session.uid) {
+        signOutPlayer();
+        saveLocal("currentPlayer", "");
+        setCurrentPlayer("");
+        cp = "";
+        showToast("Je bent uitgelogd: log opnieuw in met je pincode");
+      }
+      const pr = await loadPredictions(norm.rounds, cp, !!cp && orgs.includes(cp));
+      if (cp !== currentPlayerRef.current) return; // intussen in- of uitgelogd
+      setPlayers(asList(d.players));
+      setOrganizers(orgs);
+      setAccounts(accts);
+      setSecurity(d.security || {});
+      setSettings(d.settings || {
+        standingsHidden: false
+      });
+      setSeasons(norm.seasons);
+      setRounds(norm.rounds);
+      setPredictions(pr);
+      setPlayerPins(pinsRes.ok && pinsRes.data ? pinsRes.data : {});
+    } finally {
+      refreshingRef.current = false;
+    }
   };
-  const persistPlayerPins = async next => {
-    setPlayerPins(next);
-    await saveShared("playerPins", next);
+  const refreshRef = useRef(refreshData);
+  refreshRef.current = refreshData;
+  useEffect(() => {
+    if (loading) return;
+    const tick = () => {
+      if (document.visibilityState === "visible") refreshRef.current();
+    };
+    const timer = setInterval(tick, 60000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [loading]);
+  useEffect(() => {
+    const onRejection = e => {
+      const msg = e?.reason?.message;
+      if (msg) showToast(`⚠ ${msg}`);
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => window.removeEventListener("unhandledrejection", onRejection);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Alle persist-functies krijgen een functie (huidig => nieuw) en passen
+  // die toe op de nieuwste versie uit de database (zie updateShared).
+  const persistPlayers = async fn => {
+    const saved = await updateShared("players", cur => fn(asList(cur)), []);
+    setPlayers(asList(saved));
+    return asList(saved);
   };
-  const persistOrganizers = async next => {
-    setOrganizers(next);
-    await saveShared("organizers", next);
+  const persistOrganizers = async fn => {
+    const saved = await updateShared("organizers", cur => fn(asList(cur)), []);
+    setOrganizers(asList(saved));
+    return asList(saved);
   };
-  const persistRounds = async next => {
-    setRounds(next);
-    await saveShared("rounds", next);
+  const persistSeasons = async fn => {
+    // Bestaat er in de database nog geen seizoen (heel oude data), dan
+    // werken we op het seizoen dat in het geheugen is aangemaakt.
+    const saved = await updateShared("seasons", cur => fn(asList(cur).length ? asList(cur) : seasons), []);
+    setSeasons(asList(saved));
+    return asList(saved);
   };
-  const persistSeasons = async next => {
-    setSeasons(next);
-    await saveShared("seasons", next);
-  };
-  const persistPredictions = async next => {
-    setPredictions(next);
-    await saveShared("predictions", next);
+  const persistRounds = async fn => {
+    let before = [];
+    const saved = await updateShared("rounds", cur => {
+      before = asList(cur);
+      return fn(normalizeSeasonsAndRounds(seasons, before).rounds);
+    }, []);
+    const savedList = asList(saved);
+    setRounds(savedList);
+    // roundMeta bevat de deadlines in een vorm die de databaseregels kunnen
+    // controleren. Alleen gewijzigde rondes bijwerken.
+    const metaPatch = roundMetaDiff(before, savedList);
+    if (Object.keys(metaPatch).length > 0) await patchShared("roundMeta", metaPatch);
+    return savedList;
   };
   const persistCurrentPlayer = async name => {
     setCurrentPlayer(name);
     await saveLocal("currentPlayer", name);
   };
-  const persistSettings = async next => {
-    setSettings(next);
-    await saveShared("settings", next);
+  const reloadPredictionsFor = async name => {
+    setPredictions(await loadPredictions(rounds, name, !!name && organizers.includes(name)));
+  };
+  const handleLogin = async (name, pin) => {
+    if (accounts[name]?.email) {
+      const res = await signInPlayer(name, pin, accounts[name]);
+      if (!res.ok) return res;
+    } else if (!(playerPins?.[name] && pin === playerPins[name])) {
+      // Oude pincontrole, alleen voor spelers die nog geen account hebben.
+      return {
+        ok: false,
+        reason: "badpin"
+      };
+    }
+    await persistCurrentPlayer(name);
+    await reloadPredictionsFor(name);
+    return {
+      ok: true
+    };
+  };
+  const handleLogout = async () => {
+    signOutPlayer();
+    await persistCurrentPlayer("");
+    await reloadPredictionsFor("");
+  };
+  const persistSettings = async fn => {
+    const saved = await updateShared("settings", cur => fn(cur || {
+      standingsHidden: false
+    }), {
+      standingsHidden: false
+    });
+    setSettings(saved);
+    return saved;
   };
 
   // Het actieve seizoen is het seizoen zonder closedAt. Standen, statistieken
@@ -1099,7 +1572,7 @@ function JoopiesGlazenbol() {
   // zodat voorspellingen altijd onder de juiste, actuele naam worden opgeslagen.
   useEffect(() => {
     if (!loading && currentPlayer && players.length > 0 && !players.includes(currentPlayer)) {
-      persistCurrentPlayer("");
+      handleLogout();
       showToast(`"${currentPlayer}" komt niet (meer) exact overeen met de spelerslijst — log opnieuw in`);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1110,9 +1583,12 @@ function JoopiesGlazenbol() {
   const activeRound = upcoming || sortedRounds[sortedRounds.length - 1] || null;
   const isLocked = activeRound ? !activeRound.forceOpen && new Date(activeRound.deadline).getTime() <= now : true;
 
-  // Zolang er nog geen enkele organisator is aangewezen, mag iedereen het
-  // Organisator-tabblad zien (bootstrap) — anders alleen wie op de lijst staat.
-  const isOrganizer = organizers.length === 0 || organizers.includes(currentPlayer);
+  // Alleen bij een helemaal lege site (nog geen organisator en nog geen
+  // accounts) mag iedereen het Organisator-tabblad zien om te beginnen.
+  // Daarna alleen ingelogde spelers die op de organisatorlijst staan.
+  // Let op: dit is alleen de weergave. Wat iemand echt mag opslaan, bepalen
+  // de databaseregels (database.rules.json).
+  const isOrganizer = organizers.length === 0 && Object.keys(accounts).length === 0 || !!currentPlayer && organizers.includes(currentPlayer);
   useEffect(() => {
     if (!loading && tab === "organizer" && !isOrganizer) {
       setTab("home");
@@ -1131,9 +1607,8 @@ function JoopiesGlazenbol() {
   return /*#__PURE__*/React.createElement(Shell, null, /*#__PURE__*/React.createElement(TopBar, {
     currentPlayer: currentPlayer,
     players: players,
-    playerPins: playerPins,
-    onLogin: persistCurrentPlayer,
-    onLogout: () => persistCurrentPlayer("")
+    onLogin: handleLogin,
+    onLogout: handleLogout
   }), /*#__PURE__*/React.createElement("div", {
     style: {
       padding: "18px 16px 100px",
@@ -1163,9 +1638,15 @@ function JoopiesGlazenbol() {
           [currentPlayer]: playerPreds
         }
       };
+      const previous = predictions;
       setPredictions(next);
-      await saveSharedPath(`predictions/${roundId}/${currentPlayer}`, playerPreds);
-      showToast("Voorspelling opgeslagen ✓");
+      try {
+        await saveSharedPath(`predictions/${roundId}/${currentPlayer}`, playerPreds);
+        showToast("Voorspelling opgeslagen ✓");
+      } catch (e) {
+        setPredictions(previous);
+        showToast(e.status === 401 || e.status === 403 ? "⚠ Niet opgeslagen: de deadline is verstreken of je bent niet (meer) ingelogd" : "⚠ Niet opgeslagen, controleer je verbinding");
+      }
     }
   }), tab === "standings" && /*#__PURE__*/React.createElement(StandingsTab, {
     players: players,
@@ -1191,7 +1672,10 @@ function JoopiesGlazenbol() {
     predictions: predictions
   }), tab === "organizer" && isOrganizer && /*#__PURE__*/React.createElement(OrganizerTab, {
     players: players,
-    playerPins: playerPins,
+    accounts: accounts,
+    security: security,
+    pinNotice: pinNotice,
+    onDismissPinNotice: () => setPinNotice(null),
     organizers: organizers,
     currentPlayer: currentPlayer,
     rounds: rounds,
@@ -1201,11 +1685,10 @@ function JoopiesGlazenbol() {
     standings: standings,
     settings: settings,
     onToggleStandingsHidden: async () => {
-      const next = {
-        ...settings,
-        standingsHidden: !settings.standingsHidden
-      };
-      await persistSettings(next);
+      const next = await persistSettings(cur => ({
+        ...cur,
+        standingsHidden: !cur.standingsHidden
+      }));
       showToast(next.standingsHidden ? "Stand verborgen voor spelers ✓" : "Stand weer zichtbaar ✓");
     },
     onStartSeason: async name => {
@@ -1216,21 +1699,20 @@ function JoopiesGlazenbol() {
         createdAt: new Date().toISOString(),
         closedAt: null
       };
-      await persistSeasons([...seasons, newSeason]);
+      await persistSeasons(cur => [...cur, newSeason]);
       showToast(`"${newSeason.name}" gestart ✓`);
     },
     onCloseSeason: async seasonId => {
-      const next = seasons.map(s => s.id === seasonId ? {
+      await persistSeasons(cur => cur.map(s => s.id === seasonId ? {
         ...s,
         closedAt: new Date().toISOString()
-      } : s);
-      await persistSeasons(next);
+      } : s));
       showToast("Seizoen afgesloten ✓");
     },
     onReopenSeason: async seasonId => {
       // Er mag maar één actief seizoen tegelijk zijn: een eventueel
       // ander actief seizoen wordt automatisch afgesloten.
-      const next = seasons.map(s => {
+      await persistSeasons(cur => cur.map(s => {
         if (s.id === seasonId) return {
           ...s,
           closedAt: null
@@ -1240,40 +1722,181 @@ function JoopiesGlazenbol() {
           closedAt: new Date().toISOString()
         };
         return s;
-      });
-      await persistSeasons(next);
+      }));
       showToast("Seizoen heropend ✓");
     },
     onToggleOrganizer: async name => {
-      const next = organizers.includes(name) ? organizers.filter(o => o !== name) : [...organizers, name];
-      await persistOrganizers(next);
+      const removing = organizers.includes(name);
+      if (removing && organizers.length === 1) {
+        showToast("Er moet minstens één organisator blijven");
+        return;
+      }
+      // admins/<uid> is wat de databaseregels gebruiken; organizers (namen)
+      // is wat de app laat zien. Altijd allebei bijwerken: eerst de lijst
+      // (op de nieuwste versie), dan de rechten.
+      let blocked = false;
+      await persistOrganizers(cur => {
+        if (removing) {
+          if (cur.filter(o => o !== name).length === 0) {
+            blocked = true;
+            return undefined;
+          }
+          return cur.filter(o => o !== name);
+        }
+        return cur.includes(name) ? undefined : [...cur, name];
+      });
+      if (blocked) {
+        showToast("Er moet minstens één organisator blijven");
+        return;
+      }
+      if (accounts[name]?.uid) await patchShared("", {
+        [`admins/${accounts[name].uid}`]: removing ? null : true
+      });
     },
     onAddPlayer: async (name, pin) => {
       const clean = name.trim();
-      if (!clean || players.includes(clean) || !pin.trim()) return;
-      await persistPlayers([...players, clean]);
-      await persistPlayerPins({
-        ...playerPins,
-        [clean]: pin.trim()
+      const cleanPin = pin.trim();
+      if (!clean || players.includes(clean) || !cleanPin) return;
+      if (/[.#$\[\]\/]/.test(clean)) {
+        showToast("Een naam mag geen . # $ [ ] of / bevatten");
+        return;
+      }
+      const acc = await createPlayerAccount(cleanPin);
+      const accountPaths = {
+        [`accounts/${clean}`]: acc,
+        [`uidToPlayer/${acc.uid}`]: clean
+      };
+      if (organizers.length === 0) {
+        // Lege site: de eerste speler wordt automatisch organisator, anders
+        // kan daarna niemand meer bij dit tabblad. Alles in één keer, omdat
+        // de databaseregels dit alleen toestaan zolang er nog geen
+        // organisator is.
+        const nextPlayers = [...players, clean];
+        await patchShared("", {
+          ...accountPaths,
+          players: nextPlayers,
+          organizers: [clean],
+          [`admins/${acc.uid}`]: true
+        });
+        setPlayers(nextPlayers);
+        setOrganizers([clean]);
+      } else {
+        await patchShared("", accountPaths);
+        await persistPlayers(cur => cur.includes(clean) ? undefined : [...cur, clean]);
+      }
+      setAccounts({
+        ...accounts,
+        [clean]: acc
       });
       showToast(`${clean} toegevoegd ✓`);
     },
     onRemovePlayer: async name => {
-      await persistPlayers(players.filter(p => p !== name));
-      const nextPins = {
-        ...playerPins
+      if (!window.confirm(`${name} verwijderen? Eerdere voorspellingen blijven bewaard, maar ${name} kan niet meer inloggen.`)) return;
+      const acc = accounts[name];
+      await persistPlayers(cur => cur.includes(name) ? cur.filter(p => p !== name) : undefined);
+      const updates = {
+        [`playerPins/${name}`]: null
       };
-      delete nextPins[name];
-      await persistPlayerPins(nextPins);
+      if (acc?.uid) {
+        updates[`accounts/${name}`] = null;
+        updates[`uidToPlayer/${acc.uid}`] = null;
+        updates[`admins/${acc.uid}`] = null;
+      }
+      await patchShared("", updates);
+      const nextAccounts = {
+        ...accounts
+      };
+      delete nextAccounts[name];
+      setAccounts(nextAccounts);
     },
     onResetPin: async (name, newPin) => {
       const clean = newPin.trim();
       if (!clean) return;
-      await persistPlayerPins({
-        ...playerPins,
-        [name]: clean
+      // Firebase kan het wachtwoord van een ánder account niet vanuit de
+      // browser wijzigen. Daarom krijgt de speler een nieuw account met de
+      // nieuwe pin; het oude account verliest al zijn rechten.
+      const acc = await createPlayerAccount(clean);
+      const old = accounts[name];
+      const updates = {
+        [`accounts/${name}`]: acc,
+        [`uidToPlayer/${acc.uid}`]: name,
+        [`playerPins/${name}`]: null
+      };
+      if (old?.uid) {
+        updates[`uidToPlayer/${old.uid}`] = null;
+        updates[`admins/${old.uid}`] = null;
+      }
+      if (organizers.includes(name)) updates[`admins/${acc.uid}`] = true;
+      await patchShared("", updates);
+      setAccounts({
+        ...accounts,
+        [name]: acc
       });
+      if (name === currentPlayer) {
+        // Eigen pin gewijzigd: meteen opnieuw inloggen met het nieuwe account.
+        const res = await signInPlayer(name, clean, acc);
+        if (!res.ok) await handleLogout();
+      }
       showToast(`Pincode van ${name} gewijzigd ✓`);
+    },
+    onMigrateSecurity: async () => {
+      if (organizers.length === 0) {
+        showToast("Vink eerst minstens één organisator aan");
+        return;
+      }
+      // 1. Volledige backup naar dit apparaat, vóórdat er iets verandert.
+      const backup = await tryLoadShared("");
+      if (!backup.ok) {
+        showToast("⚠ Backup maken mislukt, er is niets gewijzigd");
+        return;
+      }
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+      downloadTextFile(`glazenbol-backup-${stamp}.json`, JSON.stringify(backup.data, null, 2));
+      if (!window.confirm("Er is een backup van de hele database gedownload. Bewaar dat bestand goed.\n\nNu krijgt elke speler een eigen account, met dezelfde pincode als nu. Spelers zonder pincode of met pincode 0000 krijgen een nieuwe pincode, die je hierna te zien krijgt.\n\nDoorgaan?")) return;
+
+      // 2. Accounts aanmaken voor spelers die er nog geen hebben.
+      const updates = {};
+      const nextAccounts = {
+        ...accounts
+      };
+      const newPins = [];
+      for (const name of players) {
+        if (nextAccounts[name]?.uid) continue;
+        let pin = String(playerPins?.[name] || "").trim();
+        if (!pin || pin === "0000") {
+          pin = randomPin();
+          newPins.push([name, pin]);
+        }
+        const acc = await createPlayerAccount(pin);
+        nextAccounts[name] = acc;
+        updates[`accounts/${name}`] = acc;
+        updates[`uidToPlayer/${acc.uid}`] = name;
+      }
+      // 3. Organisatoren koppelen aan hun account, deadlines vastleggen.
+      organizers.forEach(o => {
+        if (nextAccounts[o]?.uid) updates[`admins/${nextAccounts[o].uid}`] = true;
+      });
+      updates.roundMeta = buildRoundMeta(rounds);
+      updates["security/migratedAt"] = new Date().toISOString();
+      newPins.forEach(([name]) => {
+        updates[`playerPins/${name}`] = null;
+      });
+      // Alles in één keer: lukt het niet, dan is er niets half opgeslagen.
+      await patchShared("", updates);
+      setAccounts(nextAccounts);
+      setSecurity({
+        ...security,
+        migratedAt: updates["security/migratedAt"]
+      });
+      if (newPins.length > 0) {
+        setPinNotice({
+          title: "Nieuwe pincodes (geef deze door, ze worden niet nog een keer getoond)",
+          lines: newPins.map(([n, pin]) => `${n}: ${pin}`)
+        });
+      }
+      const pinText = newPins.length > 0 ? `\n\nNieuwe pincodes (schrijf ze op en geef ze door):\n${newPins.map(([n, pin]) => `${n}: ${pin}`).join("\n")}` : "";
+      window.alert("Klaar. Iedere speler heeft nu een eigen account." + pinText + "\n\nJe wordt nu uitgelogd. Log opnieuw in met je pincode.\n\nLaatste stap: zet de nieuwe databaseregels (database.rules.json) in Firebase. Zie BEVEILIGING.md.");
+      await handleLogout();
     },
     onImportExcel: async parsed => {
       const targetSeason = activeSeason;
@@ -1283,18 +1906,30 @@ function JoopiesGlazenbol() {
       // krijgen de nette schrijfwijze uit Excel en een tijdelijke pincode.
       const existingLower = new Map(players.map(p => [p.toLowerCase(), p]));
       const nextPlayers = [...players];
-      const nextPins = {
-        ...playerPins
-      };
+      const newPlayerNames = [];
       parsed.allPlayers.forEach(excelName => {
         const lower = excelName.toLowerCase();
         if (!existingLower.has(lower)) {
           const niceName = excelName.charAt(0) + excelName.slice(1).toLowerCase();
           nextPlayers.push(niceName);
-          nextPins[niceName] = "0000";
+          newPlayerNames.push(niceName);
           existingLower.set(lower, niceName);
         }
       });
+      // Nieuwe spelers krijgen elk een eigen account met een willekeurige pin.
+      const accountUpdates = {};
+      const nextAccounts = {
+        ...accounts
+      };
+      const newPins = [];
+      for (const name of newPlayerNames) {
+        const pin = randomPin();
+        const acc = await createPlayerAccount(pin);
+        nextAccounts[name] = acc;
+        accountUpdates[`accounts/${name}`] = acc;
+        accountUpdates[`uidToPlayer/${acc.uid}`] = name;
+        newPins.push(`${name}: ${pin}`);
+      }
 
       // Rondes en voorspellingen opbouwen. Zonder echte datums in Excel
       // krijgen de rondes oplopende, sequentiële (verleden) deadlines zodat
@@ -1341,17 +1976,31 @@ function JoopiesGlazenbol() {
         });
       });
 
-      await persistPlayers(nextPlayers);
-      await persistPlayerPins(nextPins);
-      await persistRounds([...rounds, ...newRounds]);
-      await persistPredictions({
+      if (Object.keys(accountUpdates).length > 0) await patchShared("", accountUpdates);
+      await persistPlayers(cur => {
+        const lower = new Set(cur.map(x => x.toLowerCase()));
+        const add = nextPlayers.filter(x => !lower.has(x.toLowerCase()));
+        return add.length ? [...cur, ...add] : undefined;
+      });
+      setAccounts(nextAccounts);
+      await persistRounds(cur => [...cur, ...newRounds]);
+      // Alleen de nieuwe rondes schrijven, nooit de hele boom: zo kunnen
+      // bestaande voorspellingen niet overschreven worden.
+      await patchShared("predictions", predictionsPatch);
+      setPredictions({
         ...predictions,
         ...predictionsPatch
       });
+      if (newPins.length > 0) {
+        setPinNotice({
+          title: "Pincodes van nieuwe spelers (geef deze door, ze worden niet nog een keer getoond)",
+          lines: newPins
+        });
+      }
       showToast(`${newRounds.length} ronde${newRounds.length === 1 ? "" : "s"} geïmporteerd ✓`);
     },
     onAddRound: async round => {
-      await persistRounds([...rounds, round]);
+      await persistRounds(cur => [...cur, round]);
       // Vul automatisch de standaard-picks in (zie AUTO_PICK_DEFAULTS) voor
       // spelers die dat hebben, zodat zij niets zelf hoeven te doen.
       const autoPlayers = Object.keys(AUTO_PICK_DEFAULTS).filter(p => players.includes(p));
@@ -1367,26 +2016,25 @@ function JoopiesGlazenbol() {
           });
           autoPreds[p] = playerPreds;
         });
-        const nextPredictions = {
+        await patchShared(`predictions/${round.id}`, autoPreds);
+        setPredictions({
           ...predictions,
           [round.id]: {
             ...(predictions[round.id] || {}),
             ...autoPreds
           }
-        };
-        await persistPredictions(nextPredictions);
+        });
       }
       showToast("Ronde aangemaakt ✓");
     },
     onUpdateRound: async (roundId, patch) => {
-      const next = rounds.map(r => r.id === roundId ? {
+      await persistRounds(cur => cur.map(r => r.id === roundId ? {
         ...r,
         ...patch
-      } : r);
-      await persistRounds(next);
+      } : r));
     },
     onSetResult: async (roundId, matchId, result) => {
-      const next = rounds.map(r => {
+      await persistRounds(cur => cur.map(r => {
         if (r.id !== roundId) return r;
         return {
           ...r,
@@ -1395,12 +2043,11 @@ function JoopiesGlazenbol() {
             result
           } : m)
         };
-      });
-      await persistRounds(next);
+      }));
       showToast("Uitslag verwerkt ✓");
     },
     onSetB100Match: async (roundId, matchId, patch) => {
-      const next = rounds.map(r => {
+      await persistRounds(cur => cur.map(r => {
         if (r.id !== roundId) return r;
         return {
           ...r,
@@ -1409,8 +2056,7 @@ function JoopiesGlazenbol() {
             ...patch
           } : m)
         };
-      });
-      await persistRounds(next);
+      }));
     },
     onSetPlayerPick: async (roundId, matchId, player, patch) => {
       const roundPreds = predictions[roundId] || {};
@@ -1441,7 +2087,7 @@ function JoopiesGlazenbol() {
       showToast(`Voorspelling van ${player} aangepast ✓`);
     },
     onDeleteRound: async roundId => {
-      await persistRounds(rounds.filter(r => r.id !== roundId));
+      await persistRounds(cur => cur.filter(r => r.id !== roundId));
     }
   })), /*#__PURE__*/React.createElement(TabBar, {
     tab: tab,
@@ -1589,26 +2235,29 @@ function Shell({
 function TopBar({
   currentPlayer,
   players,
-  playerPins,
   onLogin,
   onLogout
 }) {
   const [pendingName, setPendingName] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
   const trySelect = name => {
     setError(false);
     setPin("");
     setPendingName(name);
   };
-  const submitPin = () => {
-    if (playerPins?.[pendingName] && pin === playerPins[pendingName]) {
-      onLogin(pendingName);
+  const submitPin = async () => {
+    if (busy || !pin.trim()) return;
+    setBusy(true);
+    const res = await onLogin(pendingName, pin);
+    setBusy(false);
+    if (res.ok) {
       setPendingName("");
       setPin("");
       setError(false);
     } else {
-      setError(true);
+      setError(res.reason || "badpin");
     }
   };
   return /*#__PURE__*/React.createElement("div", {
@@ -1736,7 +2385,7 @@ function TopBar({
       fontSize: 12,
       color: "var(--red)"
     }
-  }, "Onjuiste pin, probeer opnieuw."), players.length === 0 && !currentPlayer && /*#__PURE__*/React.createElement("div", {
+  }, error === "toomany" ? "Te veel pogingen. Wacht een paar minuten en probeer het opnieuw." : error === "network" ? "Geen verbinding, probeer het opnieuw." : "Onjuiste pin, probeer opnieuw."), players.length === 0 && !currentPlayer && /*#__PURE__*/React.createElement("div", {
     style: {
       width: "100%",
       fontSize: 12,
@@ -3191,7 +3840,11 @@ function B100Tab({
 // ---------- ORGANIZER ----------
 function OrganizerTab({
   players,
-  playerPins,
+  accounts,
+  security,
+  pinNotice,
+  onDismissPinNotice,
+  onMigrateSecurity,
   organizers,
   currentPlayer,
   rounds,
@@ -3372,7 +4025,7 @@ function OrganizerTab({
           fontSize: 11,
           color: "var(--text-muted)"
         }
-      }, "Nieuwe spelers krijgen een tijdelijke pincode \"0000\" — wijzig die daarna via het slotje bij Spelers hierboven. Bestaande spelers (zelfde naam, hoofdlettergevoelig genegeerd) worden herkend en niet dubbel toegevoegd.");
+      }, "Nieuwe spelers krijgen een willekeurige pincode, die je na het importeren te zien krijgt. Bestaande spelers (zelfde naam, hoofdlettergevoelig genegeerd) worden herkend en niet dubbel toegevoegd.");
       const confirmBtn = /*#__PURE__*/React.createElement("button", {
         className: "jgb-btn primary",
         disabled: importing,
@@ -3444,6 +4097,8 @@ function OrganizerTab({
     onAddRound(form);
     setForm(null);
   };
+  const playersWithoutAccount = players.filter(p => !accounts?.[p]?.uid);
+  const [migrating, setMigrating] = useState(false);
   return /*#__PURE__*/React.createElement("div", {
     className: "jgb-fadein",
     style: {
@@ -3451,7 +4106,61 @@ function OrganizerTab({
       flexDirection: "column",
       gap: 18
     }
+  }, pinNotice && /*#__PURE__*/React.createElement("div", {
+    className: "jgb-card",
+    style: {
+      borderColor: "var(--gold)"
+    }
   }, /*#__PURE__*/React.createElement("div", {
+    className: "jgb-h2",
+    style: {
+      marginBottom: 8
+    }
+  }, pinNotice.title), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontFamily: "'JetBrains Mono', monospace",
+      fontSize: 13,
+      whiteSpace: "pre-wrap",
+      userSelect: "all",
+      marginBottom: 10
+    }
+  }, pinNotice.lines.join("\n")), /*#__PURE__*/React.createElement("button", {
+    className: "jgb-btn",
+    onClick: onDismissPinNotice
+  }, "Ik heb ze genoteerd")), (!security?.migratedAt || playersWithoutAccount.length > 0) && /*#__PURE__*/React.createElement("div", {
+    className: "jgb-card",
+    style: {
+      borderColor: "var(--red)"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "jgb-h2",
+    style: {
+      marginBottom: 8,
+      display: "flex",
+      alignItems: "center",
+      gap: 6
+    }
+  }, /*#__PURE__*/React.createElement(Lock, {
+    size: 14
+  }), " Beveiliging activeren (eenmalig)"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 13,
+      color: "var(--text-muted)",
+      marginBottom: 10,
+      lineHeight: 1.5
+    }
+  }, "Geeft elke speler een eigen account, zodat pincodes niet meer leesbaar zijn en niemand voorspellingen van anderen kan aanpassen of bekijken voor de deadline. Er wordt eerst een backup van de hele database gedownload. Spelers houden hun huidige pincode. ", playersWithoutAccount.length > 0 && `Nog zonder account: ${playersWithoutAccount.join(", ")}.`), /*#__PURE__*/React.createElement("button", {
+    className: "jgb-btn primary",
+    disabled: migrating,
+    onClick: async () => {
+      setMigrating(true);
+      try {
+        await onMigrateSecurity();
+      } finally {
+        setMigrating(false);
+      }
+    }
+  }, migrating ? "Bezig…" : "Backup maken en beveiliging activeren")), /*#__PURE__*/React.createElement("div", {
     className: "jgb-card"
   }, /*#__PURE__*/React.createElement("div", {
     className: "jgb-h2",
@@ -3938,7 +4647,7 @@ function OrganizerTab({
       color: "var(--text-muted)",
       marginBottom: 10
     }
-  }, "Nog niemand als organisator aangewezen — zolang dat zo is, kan iedereen bij dit tabblad. Vink minstens één speler aan."), /*#__PURE__*/React.createElement("div", {
+  }, "Nog niemand als organisator aangewezen. Vink minstens één speler aan, anders kan straks niemand meer bij dit tabblad."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: 8
