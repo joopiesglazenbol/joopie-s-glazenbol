@@ -19,7 +19,7 @@ Laat **Anoniem** ook aan staan: bezoekers die niet zijn ingelogd gebruiken dat n
 ### 2. Zelf een extra backup maken
 Firebase-console → **Realtime Database** → tabblad **Gegevens** → menu met de drie puntjes → **JSON exporteren**. Bewaar dat bestand.
 
-### 3. De nieuwe `index.html` publiceren
+### 3. De nieuwe `index.html` (en `logo.png`) publiceren
 Zoals je de site nu ook bijwerkt. Op dit moment werkt alles nog zoals voorheen.
 
 ### 4. De overstap uitvoeren (als organisator)
