@@ -1397,7 +1397,7 @@ function JoopiesGlazenbol() {
         };
       });
       await persistRounds(next);
-      showToast("Uitslag verwerkt ✓");
+      showToast(result ? "Uitslag verwerkt ✓" : "Uitslag gewist ✓");
     },
     onSetB100Match: async (roundId, matchId, patch) => {
       const next = rounds.map(r => {
@@ -4076,7 +4076,8 @@ function OrganizerTab({
       fontSize: 12,
       padding: "6px 4px"
     },
-    onClick: () => onSetResult(r.id, m.id, o)
+    title: m.result === o ? "Nogmaals klikken om de uitslag te wissen" : undefined,
+    onClick: () => onSetResult(r.id, m.id, m.result === o ? null : o)
   }, outcomeLabel[o]))), /*#__PURE__*/React.createElement("label", {
     style: {
       display: "flex",
